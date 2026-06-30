@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Routes, Route, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db/database';
 import { classRepository } from './db/repositories/classRepository';
@@ -13,7 +13,8 @@ import {
   UserCheck,
   FileSpreadsheet,
   Users,
-  GraduationCap
+  GraduationCap,
+  ArrowLeft
 } from 'lucide-react';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -120,30 +121,6 @@ function DashboardView({ navigateTo }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-white border-[0.5px] border-[#E5E7EB] rounded-xl p-4">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-medium text-[#1A1A1A]">Grading Queue</h3>
-                <span className="bg-[#ffdad6] text-[#93000a] text-[10px] px-2 py-0.5 rounded-full font-bold uppercase">Urgent</span>
-              </div>
-              <ul className="space-y-2">
-                {gradingQueue.map(item => (
-                  <li key={item.id} className="flex items-center gap-2 cursor-pointer"
-                    onClick={() => setGradingQueue(q => q.map(x => x.id === item.id ? { ...x, checked: !x.checked } : x))}>
-                    <span className="material-symbols-outlined text-[#6B7280]">
-                      {item.checked ? 'check_box' : 'check_box_outline_blank'}
-                    </span>
-                    <span className={`body-md ${item.checked ? 'line-through text-[#6B7280]' : ''}`}>{item.name}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="bg-white border-[0.5px] border-[#E5E7EB] rounded-xl p-4 flex flex-col items-center justify-center text-center">
-              <span className="material-symbols-outlined text-[#005ea4] mb-1" style={{ fontSize: '32px' }}>verified_user</span>
-              <h3 className="font-medium text-[#1A1A1A]">Certifications</h3>
-              <p className="body-md text-[#6B7280]">2 Renewals pending for next week</p>
-            </div>
-          </div>
         </div>
 
         <div className="space-y-4">
@@ -184,7 +161,6 @@ function DashboardView({ navigateTo }) {
 }
 
 // ─── 2. SCHEDULE SETTINGS MODAL ───────────────────────────────────────────────
-// Pre-filled edit form that loads a schedule's real data and saves/deletes via Dexie
 function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
   const [subjectName, setSubjectName] = useState('');
   const [subjectCode, setSubjectCode] = useState('');
@@ -198,7 +174,6 @@ function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Pre-fill when schedule prop changes
   useEffect(() => {
     if (!schedule) return;
     setSubjectName(schedule.subjectName || '');
@@ -222,37 +197,42 @@ function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
   };
 
   const handleSave = async () => {
-    if (!schedule) return;
+    if (!subjectName || !room || selectedDays.length === 0) return;
     setSaving(true);
     try {
       await scheduleRepository.update(schedule.id, {
         subjectName,
         subjectCode,
         edpCode,
-        days: selectedDays,
         startTime,
         endTime,
         room,
         yearStanding,
-        sectionNumber
+        sectionNumber,
+        days: selectedDays
       });
-      onSaved?.();
+      if (onSaved) onSaved();
       onClose();
+    } catch (e) {
+      console.error(e);
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!schedule) return;
-    await scheduleRepository.delete(schedule.id);
-    onDeleted?.();
-    onClose();
+    try {
+      await scheduleRepository.delete(schedule.id);
+      if (onDeleted) onDeleted();
+      onClose();
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const YEAR_OPTIONS = ['1st', '2nd', '3rd', '4th', 'Other'];
-
   if (!schedule) return null;
+
+  const YEAR_OPTIONS = ['1st', '2nd', '3rd', '4th', 'Other'];
 
   return (
     <div className="fixed inset-0 bg-[#313030]/40 backdrop-blur-sm z-[110] flex items-center justify-center p-4"
@@ -262,17 +242,18 @@ function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-[#E5E7EB]">
           <h2 className="font-bold text-[18px] text-[#1A1A1A]">Edit Class Schedule</h2>
-          <button className="text-[#6B7280] hover:text-[#1A1A1A] p-1 rounded-full hover:bg-[#f6f3f2] transition-colors" onClick={onClose}>
+          <button className="text-[#6B7280] hover:text-[#1A1A1A] p-1 rounded-full hover:bg-[#f6f3f2]"
+            onClick={onClose}>
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-4 overflow-y-auto custom-scrollbar space-y-4">
-          {/* Days of week toggles */}
-          <div className="space-y-2">
-            <label className="block label-md font-bold text-[#1A1A1A]">Select days of week</label>
-            <div className="flex gap-2 flex-wrap">
+        {/* Scrollable Area */}
+        <div className="p-4 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+          {/* Day Toggles */}
+          <div>
+            <label className="block label-md font-bold text-[#1A1A1A] mb-2">Days of Week</label>
+            <div className="flex gap-2">
               {ALL_DAYS.map(day => {
                 const isSelected = selectedDays.includes(day);
                 return (
@@ -291,114 +272,111 @@ function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
             </div>
           </div>
 
-          {/* Times */}
+          {/* Subject Name */}
+          <div>
+            <label className="block label-md font-bold text-[#1A1A1A] mb-1">Subject Name</label>
+            <input type="text" value={subjectName} onChange={e => setSubjectName(e.target.value)}
+              className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+          </div>
+
+          {/* Code, EDP, Room */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block label-md font-bold text-[#1A1A1A] mb-1">
-                Time start <span className="font-normal text-[#6B7280]">({startTime})</span>
-              </label>
+              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Subject Code</label>
+              <input type="text" value={subjectCode} onChange={e => setSubjectCode(e.target.value)}
+                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+            </div>
+            <div>
+              <label className="block label-md font-bold text-[#1A1A1A] mb-1">EDP Code</label>
+              <input type="text" value={edpCode} onChange={e => setEdpCode(e.target.value)}
+                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+            </div>
+          </div>
+
+          {/* Timings */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Time Start</label>
               <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)}
                 className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
             </div>
             <div>
-              <label className="block label-md font-bold text-[#1A1A1A] mb-1">
-                Time end <span className="font-normal text-[#6B7280]">({endTime})</span>
-              </label>
+              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Time End</label>
               <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)}
                 className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
             </div>
           </div>
 
-          {/* EDP + Subject Code */}
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block label-md font-bold text-[#1A1A1A] mb-1">EDP code</label>
-              <input type="text" value={edpCode} onChange={e => setEdpCode(e.target.value)}
-                placeholder="e.g. 1105"
-                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
-            </div>
-            <div>
-              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Subject code</label>
-              <input type="text" value={subjectCode} onChange={e => setSubjectCode(e.target.value)}
-                placeholder="e.g. PHYS 101"
-                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
-            </div>
-          </div>
-
-          {/* Subject Name */}
-          <div>
-            <label className="block label-md font-bold text-[#1A1A1A] mb-1">Subject name</label>
-            <input type="text" value={subjectName} onChange={e => setSubjectName(e.target.value)}
-              placeholder="e.g. Advanced Physics II"
-              className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
-          </div>
-
-          {/* Room & Year Standing side by side */}
+          {/* Room, Year level, Section */}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block label-md font-bold text-[#1A1A1A] mb-1">Room / Address</label>
-              <textarea value={room} onChange={e => setRoom(e.target.value)}
-                placeholder="e.g. Hall B, Room 402"
-                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 h-20 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none resize-none" />
+              <input type="text" value={room} onChange={e => setRoom(e.target.value)}
+                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
             </div>
             <div>
-              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Year standing</label>
-              <div className="flex flex-wrap gap-2 mt-1">
-                {YEAR_OPTIONS.map(yr => (
-                  <button key={yr} onClick={() => setYearStanding(yr)}
-                    className={`px-2 py-1 rounded-full label-sm font-bold border transition-colors ${yearStanding === yr
-                      ? 'bg-[#005ea4] text-white border-[#005ea4]'
-                      : 'border-[#E5E7EB] text-[#6B7280] hover:border-[#005ea4]'
-                      }`}>
-                    {yr}
-                  </button>
-                ))}
-              </div>
+              <label className="block label-md font-bold text-[#1A1A1A] mb-1">Section Number</label>
+              <input type="text" value={sectionNumber} onChange={e => setSectionNumber(e.target.value)}
+                className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
             </div>
           </div>
 
-          {/* Section Number */}
+          {/* Year standing */}
           <div>
-            <label className="block label-md font-bold text-[#1A1A1A] mb-1">Section number</label>
-            <input type="text" value={sectionNumber} onChange={e => setSectionNumber(e.target.value)}
-              placeholder="e.g. SEC-01"
-              className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+            <label className="block label-md font-bold text-[#1A1A1A] mb-1">Year Standing</label>
+            <div className="flex flex-wrap gap-2 mt-1">
+              {YEAR_OPTIONS.map(yr => (
+                <button key={yr} onClick={() => setYearStanding(yr)}
+                  className={`px-2 py-1 rounded-full label-sm font-bold border transition-colors ${yearStanding === yr
+                    ? 'bg-[#005ea4] text-white border-[#005ea4]'
+                    : 'border-[#E5E7EB] text-[#6B7280] hover:border-[#005ea4]'
+                    }`}>
+                  {yr}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Dangerous Zone */}
+          <div className="border-t border-[#E5E7EB] pt-4 mt-6">
+            {!confirmDelete ? (
+              <button
+                onClick={() => setConfirmDelete(true)}
+                className="text-[#D64545] font-bold label-md flex items-center gap-1 hover:bg-[#ffdad6]/20 p-2 rounded-lg transition-colors w-full justify-center border border-[#ffdad6]"
+              >
+                <span className="material-symbols-outlined">delete</span>
+                Delete schedule
+              </button>
+            ) : (
+              <div className="bg-[#ffdad6]/40 border border-[#ff9c9c] p-4 rounded-xl space-y-3">
+                <p className="body-md text-[#93000a] font-medium text-center">
+                  Are you absolutely sure you want to delete this schedule? This will also remove all enrolled students, attendance logs, and scores.
+                </p>
+                <div className="flex gap-2">
+                  <button onClick={() => setConfirmDelete(false)}
+                    className="flex-1 bg-white border border-[#E5E7EB] label-md py-2 rounded-lg text-[#6B7280] hover:bg-[#eae7e7]">
+                    No, Cancel
+                  </button>
+                  <button onClick={handleDelete}
+                    className="flex-1 bg-[#D64545] label-md py-2 rounded-lg text-white font-bold hover:bg-[#ba1a1a]">
+                    Yes, Delete
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-[#F9FAFB] border-t border-[#E5E7EB] flex items-center justify-between">
-          {/* Danger: Delete with confirmation */}
-          {!confirmDelete ? (
-            <button onClick={() => setConfirmDelete(true)}
-              className="text-[#EF4444] label-md font-bold hover:underline flex items-center gap-1 transition-colors">
-              <span className="material-symbols-outlined text-[18px]">delete</span>
-              Delete schedule
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="label-sm text-[#6B7280]">Are you sure?</span>
-              <button onClick={handleDelete}
-                className="px-3 py-1 bg-[#EF4444] text-white rounded-lg label-sm font-bold hover:bg-[#dc2626] transition-colors">
-                Yes, delete
-              </button>
-              <button onClick={() => setConfirmDelete(false)}
-                className="px-3 py-1 border border-[#E5E7EB] text-[#6B7280] rounded-lg label-sm hover:bg-[#f6f3f2] transition-colors">
-                Cancel
-              </button>
-            </div>
-          )}
-
-          <div className="flex gap-2">
-            <button onClick={onClose}
-              className="px-4 py-2 text-[#6B7280] label-md hover:bg-[#f6f3f2] rounded-lg transition-colors">
-              Cancel
-            </button>
-            <button onClick={handleSave} disabled={saving}
-              className="px-4 py-2 bg-[#006c4e] text-white rounded-lg label-md font-bold shadow-sm hover:opacity-90 transition-all active:scale-95 disabled:opacity-60">
-              {saving ? 'Saving…' : 'Save Changes'}
-            </button>
-          </div>
+        <div className="p-4 bg-[#F9FAFB] border-t border-[#E5E7EB] flex justify-end gap-2">
+          <button className="px-4 py-2 border border-[#E5E7EB] text-[#6B7280] rounded-lg label-md font-bold hover:bg-[#eae7e7]"
+            onClick={onClose}>
+            Cancel
+          </button>
+          <button onClick={handleSave} disabled={saving}
+            className="px-6 py-2 bg-[#005ea4] text-white rounded-lg label-md font-bold shadow-sm hover:bg-[#004880] disabled:opacity-50">
+            {saving ? 'Saving...' : 'Save changes'}
+          </button>
         </div>
       </div>
     </div>
@@ -408,7 +386,6 @@ function ScheduleSettingsModal({ schedule, onClose, onSaved, onDeleted }) {
 // ─── 3. SCHEDULE VIEW ─────────────────────────────────────────────────────────
 function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
   const classes = useLiveQuery(() => db.classes.toArray()) || [];
-  // Live query — updates automatically whenever schedules table changes
   const schedules = useLiveQuery(() => db.schedules.toArray()) || [];
 
   const [dayFilter, setDayFilter] = useState('All');
@@ -498,11 +475,7 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
           <h1 className="headline-lg text-[#1A1A1A] font-bold">Schedule</h1>
           <p className="body-md text-[#6B7280]">Manage your weekly class timetable and classroom allocations.</p>
         </div>
-        <button onClick={() => setAddOpen(true)}
-          className="bg-[#005ea4] text-white flex items-center gap-1 px-4 py-2 rounded-lg label-md font-medium hover:opacity-90 transition-all active:scale-95">
-          <span className="material-symbols-outlined">add</span>
-          <span>Add Entry</span>
-        </button>
+
       </div>
 
       {/* Filter Bar */}
@@ -600,14 +573,15 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
                 <div>
                   <label className="block label-md font-bold text-[#1A1A1A] mb-1">EDP Code</label>
                   <input type="text" value={form.edpCode} onChange={e => setF('edpCode', e.target.value)}
-                    placeholder="1234"
+                    placeholder="1105"
                     className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
                 </div>
               </div>
-              {/* Days */}
+
+              {/* Days selection */}
               <div>
                 <label className="block label-md font-bold text-[#1A1A1A] mb-2">Days of Week</label>
-                <div className="flex gap-2 flex-wrap">
+                <div className="flex gap-2">
                   {ALL_DAYS.map(day => {
                     const sel = form.selectedDays.includes(day);
                     return (
@@ -620,29 +594,39 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
                   })}
                 </div>
               </div>
-              {/* Times */}
+
+              {/* Timings */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">Start Time</label>
+                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">Time Start</label>
                   <input type="time" value={form.startTime} onChange={e => setF('startTime', e.target.value)}
                     className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
                 </div>
                 <div>
-                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">End Time</label>
+                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">Time End</label>
                   <input type="time" value={form.endTime} onChange={e => setF('endTime', e.target.value)}
                     className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
                 </div>
               </div>
-              {/* Room */}
-              <div>
-                <label className="block label-md font-bold text-[#1A1A1A] mb-1">Room / Address</label>
-                <input type="text" value={form.room} onChange={e => setF('room', e.target.value)}
-                  placeholder="e.g. Room 402"
-                  className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+
+              {/* Room Address, Year Standing, Section Number */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">Room / Address</label>
+                  <input type="text" value={form.room} onChange={e => setF('room', e.target.value)}
+                    placeholder="Room 402"
+                    className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+                </div>
+                <div>
+                  <label className="block label-md font-bold text-[#1A1A1A] mb-1">Section Number</label>
+                  <input type="text" value={form.sectionNumber} onChange={e => setF('sectionNumber', e.target.value)}
+                    placeholder="SEC-01"
+                    className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
+                </div>
               </div>
-              {/* Year Standing */}
+
               <div>
-                <label className="block label-md font-bold text-[#1A1A1A] mb-2">Year Standing</label>
+                <label className="block label-md font-bold text-[#1A1A1A] mb-1">Year Standing</label>
                 <div className="flex gap-2 flex-wrap">
                   {YEAR_OPTIONS.map(yr => (
                     <button key={yr} onClick={() => setF('yearStanding', yr)}
@@ -655,23 +639,16 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
                   ))}
                 </div>
               </div>
-              {/* Section */}
-              <div>
-                <label className="block label-md font-bold text-[#1A1A1A] mb-1">Section Number</label>
-                <input type="text" value={form.sectionNumber} onChange={e => setF('sectionNumber', e.target.value)}
-                  placeholder="e.g. SEC-01"
-                  className="w-full border border-[#E5E7EB] rounded-lg body-md p-2 focus:ring-1 focus:ring-[#005ea4] focus:border-[#005ea4] outline-none" />
-              </div>
             </div>
 
-            <div className="p-4 border-t border-[#E5E7EB] bg-[#F9FAFB] flex justify-end gap-2">
-              <button onClick={() => setAddOpen(false)}
-                className="px-4 py-2 border border-[#E5E7EB] text-[#6B7280] rounded-lg label-md font-bold hover:bg-[#f6f3f2]">
+            <div className="p-4 bg-[#F9FAFB] flex justify-end gap-2 border-t border-[#E5E7EB]">
+              <button className="px-4 py-2 border border-[#E5E7EB] text-[#6B7280] rounded-lg label-md font-bold hover:bg-[#eae7e7]"
+                onClick={() => setAddOpen(false)}>
                 Cancel
               </button>
-              <button onClick={handleAddSave} disabled={addSaving || !form.subjectName || !form.room || form.selectedDays.length === 0}
-                className="px-4 py-2 bg-[#005ea4] text-white rounded-lg label-md font-bold hover:opacity-90 transition-all active:scale-95 disabled:opacity-50">
-                {addSaving ? 'Saving…' : 'Save Schedule'}
+              <button onClick={handleAddSave} disabled={addSaving}
+                className="px-6 py-2 bg-[#005ea4] text-white rounded-lg label-md font-bold shadow-sm hover:bg-[#004880] disabled:opacity-50">
+                {addSaving ? 'Adding...' : 'Add schedule'}
               </button>
             </div>
           </div>
@@ -682,7 +659,7 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
       {detailOpen && selectedSched && (
         <div className="fixed inset-0 bg-[#313030]/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4"
           onClick={() => setDetailOpen(false)}>
-          <div className="bg-white w-full max-w-[400px] rounded-xl shadow-xl border border-[#E5E7EB] modal-animate"
+          <div className="bg-white w-full max-w-[420px] rounded-xl shadow-xl border border-[#E5E7EB] modal-animate"
             onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div className="p-4 border-b border-[#E5E7EB] relative">
@@ -698,24 +675,25 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
                 {selectedSched.room}
               </p>
             </div>
-            {/* Action Grid: 2×2 */}
+            {/* Action Grid */}
             <div className="p-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  { icon: 'check_circle', label: 'Attendance', onClick: () => { setDetailOpen(false); navigateTo('/attendance'); } },
-                  { icon: 'edit_note', label: 'Record score', onClick: () => { setDetailOpen(false); navigateTo('/scores'); } },
-                  { icon: 'person_add', label: 'Add student', onClick: () => { setDetailOpen(false); onOpenAddStudentModal(); } },
+                  { icon: 'check_circle', label: 'Attendance', onClick: () => { setDetailOpen(false); navigateTo(`/schedule/${selectedSched.id}/attendance`); } },
+                  { icon: 'edit_note', label: 'Record score', onClick: () => { setDetailOpen(false); navigateTo(`/schedule/${selectedSched.id}/scores`); } },
+                  { icon: 'person_add', label: 'Add student', onClick: () => { setDetailOpen(false); onOpenAddStudentModal(selectedSched.id); } },
+                  { icon: 'group', label: 'Manage class', onClick: () => { setDetailOpen(false); navigateTo(`/schedule/${selectedSched.id}/manage`); } },
                   { icon: 'settings', label: 'Schedule settings', onClick: () => openSettings(selectedSched) },
-                ].map(btn => (
+                ].map((btn, idx) => (
                   <button key={btn.label} onClick={btn.onClick}
-                    className="flex flex-col items-center justify-center gap-1 p-4 border border-[#E5E7EB] rounded-lg hover:bg-[#f6f3f2] transition-colors group">
+                    className={`flex flex-col items-center justify-center gap-1 p-4 border border-[#E5E7EB] rounded-lg hover:bg-[#f6f3f2] transition-colors group ${idx === 4 ? 'col-span-2' : ''}`}>
                     <span className="material-symbols-outlined text-[#005ea4]">{btn.icon}</span>
                     <span className="label-md font-medium text-[#005ea4]">{btn.label}</span>
                   </button>
                 ))}
               </div>
               {/* Attendance list — full-width row */}
-              <button onClick={() => { setDetailOpen(false); navigateTo('/attendance-list'); }}
+              <button onClick={() => { setDetailOpen(false); navigateTo(`/schedule/${selectedSched.id}/attendance-list`); }}
                 className="w-full flex items-center justify-center gap-2 p-3 border border-[#E5E7EB] rounded-lg hover:bg-[#f6f3f2] transition-colors text-[#005ea4] font-medium">
                 <span className="material-symbols-outlined">history</span>
                 <span className="label-md">Attendance list</span>
@@ -740,7 +718,10 @@ function ScheduleView({ onOpenAddStudentModal, navigateTo }) {
 
 // ─── 4. ATTENDANCE VIEW (ZERO-SCROLL GRID) ───────────────────────────────────
 function AttendanceView({ isMaximized, toggleMaximize, navigateTo }) {
-  const students = useLiveQuery(() => db.students.toArray()) || [];
+  const { scheduleId } = useParams();
+  const schedule = useLiveQuery(() => db.schedules.get(Number(scheduleId)), [scheduleId]);
+  const students = useLiveQuery(() => db.students.where('scheduleId').equals(Number(scheduleId)).toArray(), [scheduleId]) || [];
+
   const [attendanceStates, setAttendanceStates] = useState({});
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [activityLogs, setActivityLogs] = useState([]);
@@ -810,11 +791,15 @@ function AttendanceView({ isMaximized, toggleMaximize, navigateTo }) {
       {/* Top bar */}
       <header className="h-16 flex items-center justify-between px-6 border-b border-[#E5E7EB] bg-white shrink-0 z-40">
         <div className="flex items-center gap-6">
+          <button onClick={() => navigateTo('/schedule')} className="p-1.5 hover:bg-[#f6f3f2] rounded-full text-[#6B7280] flex items-center justify-center">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
           <div>
-            <span className="label-sm text-[#6B7280]">PHYS 101 · M, W, F · 08:30-09:45 · Room 402</span>
+            <span className="label-sm text-[#6B7280]">
+              {schedule ? `${schedule.subjectCode} · ${daysLabel(schedule.days)} · ${schedule.startTime}-${schedule.endTime} · ${schedule.room}` : 'Loading...'}
+            </span>
             <div className="flex items-center gap-2">
-              <h2 className="font-bold text-[16px] text-[#1A1A1A]">Current Session</h2>
-              <span className="material-symbols-outlined text-[#6B7280] text-[18px]">expand_more</span>
+              <h2 className="font-bold text-[16px] text-[#1A1A1A]">{schedule?.subjectName || 'Current Session'}</h2>
             </div>
           </div>
           <div className="h-8 w-px bg-[#E5E7EB]"></div>
@@ -823,7 +808,7 @@ function AttendanceView({ isMaximized, toggleMaximize, navigateTo }) {
               <span className="label-md font-bold">{presentCount}/{students.length} Present</span>
             </div>
             <p className="label-md text-[#6B7280]">{currentDate}</p>
-            <button onClick={() => navigateTo('/attendance-list')}
+            <button onClick={() => navigateTo(`/schedule/${scheduleId}/attendance-list`)}
               className="flex items-center gap-1 px-3 py-2 hover:bg-[#f6f3f2] rounded-lg text-[#6B7280]">
               <span className="material-symbols-outlined text-[20px]">history</span>
               <span className="label-md">History</span>
@@ -855,23 +840,29 @@ function AttendanceView({ isMaximized, toggleMaximize, navigateTo }) {
 
       {/* Grid */}
       <div className="flex-1 overflow-hidden p-4" ref={gridContainerRef}>
-        <div className="grid gap-2 h-full w-full"
-          style={{ gridTemplateColumns: `repeat(${gridCols},1fr)`, gridTemplateRows: `repeat(${gridRows},1fr)` }}>
-          {students.map(student => {
-            const st = attendanceStates[student.id] || 0;
-            const cls = st === 1 ? 'state-present' : st === 2 ? 'state-absent' : 'state-unmarked';
-            return (
-              <div key={student.id}
-                onClick={() => toggleState(student.id, `${student.lastName}, ${student.firstName}`)}
-                className={`student-card rounded-lg ${cls}`}
-                style={{ fontSize: `${cardFontSize}px` }}>
-                <span className="font-bold uppercase tracking-tight text-center truncate max-w-[95%]">
-                  {student.lastName}, {student.firstName}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        {students.length > 0 ? (
+          <div className="grid gap-2 h-full w-full"
+            style={{ gridTemplateColumns: `repeat(${gridCols},1fr)`, gridTemplateRows: `repeat(${gridRows},1fr)` }}>
+            {students.map(student => {
+              const st = attendanceStates[student.id] || 0;
+              const cls = st === 1 ? 'state-present' : st === 2 ? 'state-absent' : 'state-unmarked';
+              return (
+                <div key={student.id}
+                  onClick={() => toggleState(student.id, `${student.lastName}, ${student.firstName}`)}
+                  className={`student-card rounded-lg ${cls} cursor-pointer`}
+                  style={{ fontSize: `${cardFontSize}px` }}>
+                  <span className="font-bold uppercase tracking-tight text-center truncate max-w-[95%]">
+                    {student.lastName}, {student.firstName}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="h-full flex items-center justify-center text-[#6B7280] body-md">
+            No students enrolled in this schedule yet. Click back and manage students to add them.
+          </div>
+        )}
       </div>
 
       {/* Footer */}
@@ -957,7 +948,10 @@ function AttendanceView({ isMaximized, toggleMaximize, navigateTo }) {
 
 // ─── 5. ATTENDANCE LIST (MATRIX) ─────────────────────────────────────────────
 function AttendanceListView() {
-  const students = useLiveQuery(() => db.students.toArray()) || [];
+  const { scheduleId } = useParams();
+  const navigate = useNavigate();
+  const schedule = useLiveQuery(() => db.schedules.get(Number(scheduleId)), [scheduleId]);
+  const students = useLiveQuery(() => db.students.where('scheduleId').equals(Number(scheduleId)).toArray(), [scheduleId]) || [];
   const attendance = useLiveQuery(() => db.attendance.toArray()) || [];
   const dates = ['2026-06-23', '2026-06-25', '2026-06-27', '2026-06-29'];
 
@@ -980,9 +974,16 @@ function AttendanceListView() {
     <div className="space-y-6 h-[calc(100vh-64px)] flex flex-col overflow-hidden">
       <section className="bg-white rounded-xl border border-[#E5E7EB] p-6 shrink-0">
         <div className="flex justify-between items-start">
-          <div>
-            <h3 className="text-[22px] font-medium text-[#1A1A1A]">Attendance Registry</h3>
-            <p className="label-md text-[#6B7280] mt-1">Advanced Physics II · PHYS 101 · EDP 1105 · 08:30–09:45 · M,W,F · Room 402</p>
+          <div className="flex items-center gap-3">
+            <button onClick={() => navigate('/schedule')} className="p-1.5 hover:bg-[#f6f3f2] rounded-full text-[#6B7280] flex items-center justify-center">
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div>
+              <h3 className="text-[22px] font-medium text-[#1A1A1A]">Attendance Registry</h3>
+              <p className="label-md text-[#6B7280] mt-1">
+                {schedule ? `${schedule.subjectName} · ${schedule.subjectCode} · EDP ${schedule.edpCode} · ${schedule.startTime}–${schedule.endTime} · ${daysLabel(schedule.days)} · ${schedule.room}` : 'Loading...'}
+              </p>
+            </div>
           </div>
           <div className="flex bg-[#f6f3f2] p-1 rounded-lg border border-[#E5E7EB]">
             <button className="px-4 py-1.5 label-md text-[#6B7280]">All Dates</button>
@@ -1011,26 +1012,34 @@ function AttendanceListView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB]">
-              {students.map(student => (
-                <tr key={student.id} className="group hover:bg-white">
-                  <td className="sticky-col px-6 py-3 border-r border-[#E5E7EB] body-md text-[#1A1A1A] group-hover:bg-[#f6f3f2] font-medium">
-                    {student.lastName}, {student.firstName}
+              {students.length > 0 ? (
+                students.map(student => (
+                  <tr key={student.id} className="group hover:bg-white">
+                    <td className="sticky-col px-6 py-3 border-r border-[#E5E7EB] body-md text-[#1A1A1A] group-hover:bg-[#f6f3f2] font-medium">
+                      {student.lastName}, {student.firstName}
+                    </td>
+                    {dates.map(date => {
+                      const st = getStatus(student.id, date);
+                      return (
+                        <td key={date} className="text-center p-3 border-r border-[#E5E7EB]">
+                          <span className={st === 'A' ? 'text-[#ba1a1a] font-extrabold bg-[#ffdad6] px-2 py-1 rounded text-xs' :
+                            st === '–' ? 'text-[#717783]' : 'text-[#005ea4] font-medium'}>
+                            {st}
+                          </span>
+                        </td>
+                      );
+                    })}
+                    <td className="border-r border-[#E5E7EB] bg-[#f6f3f2]"></td>
+                    <td className="border-r border-[#E5E7EB] bg-[#f6f3f2]"></td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={dates.length + 3} className="p-8 text-center text-[#6B7280] body-md">
+                    No students enrolled in this class.
                   </td>
-                  {dates.map(date => {
-                    const st = getStatus(student.id, date);
-                    return (
-                      <td key={date} className="text-center p-3 border-r border-[#E5E7EB]">
-                        <span className={st === 'A' ? 'text-[#ba1a1a] font-extrabold bg-[#ffdad6] px-2 py-1 rounded text-xs' :
-                          st === '–' ? 'text-[#717783]' : 'text-[#005ea4] font-medium'}>
-                          {st}
-                        </span>
-                      </td>
-                    );
-                  })}
-                  <td className="border-r border-[#E5E7EB] bg-[#f6f3f2]"></td>
-                  <td className="border-r border-[#E5E7EB] bg-[#f6f3f2]"></td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
@@ -1052,7 +1061,10 @@ function AttendanceListView() {
 
 // ─── 6. RECORD SCORE VIEW ────────────────────────────────────────────────────
 function RecordScoreView() {
-  const students = useLiveQuery(() => db.students.toArray()) || [];
+  const { scheduleId } = useParams();
+  const navigate = useNavigate();
+  const schedule = useLiveQuery(() => db.schedules.get(Number(scheduleId)), [scheduleId]);
+  const students = useLiveQuery(() => db.students.where('scheduleId').equals(Number(scheduleId)).toArray(), [scheduleId]) || [];
   const scores = useLiveQuery(() => db.scores.toArray()) || [];
   const [term, setTerm] = useState('Prelim');
   const [activeTab, setActiveTab] = useState('Quiz');
@@ -1096,16 +1108,21 @@ function RecordScoreView() {
   return (
     <div className="space-y-6 h-[calc(100vh-64px)] flex flex-col overflow-hidden">
       <header className="flex justify-between items-center bg-white border-b border-[#E5E7EB] py-2 shrink-0">
-        <div>
-          <h2 className="font-bold text-[22px] text-[#005ea4]">Record scores</h2>
-          <div className="flex items-center gap-2">
-            <span className="label-sm text-[#6B7280]">Advanced Physics II</span>
-            <div className="relative inline-block">
-              <select value={term} onChange={e => setTerm(e.target.value)}
-                className="bg-transparent border-none p-0 pr-6 text-[13px] font-bold text-[#005ea4] cursor-pointer focus:ring-0 appearance-none">
-                {['Prelim', 'Midterm', 'Finals'].map(t => <option key={t}>{t}</option>)}
-              </select>
-              <span className="material-symbols-outlined absolute right-0 top-1/2 -translate-y-1/2 text-sm pointer-events-none text-[#005ea4]">expand_more</span>
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate('/schedule')} className="p-1.5 hover:bg-[#f6f3f2] rounded-full text-[#6B7280] flex items-center justify-center">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h2 className="font-bold text-[22px] text-[#005ea4]">Record scores</h2>
+            <div className="flex items-center gap-2">
+              <span className="label-sm text-[#6B7280]">{schedule?.subjectName || 'Loading...'}</span>
+              <div className="relative inline-block">
+                <select value={term} onChange={e => setTerm(e.target.value)}
+                  className="bg-transparent border-none p-0 pr-6 text-[13px] font-bold text-[#005ea4] cursor-pointer focus:ring-0 appearance-none">
+                  {['Prelim', 'Midterm', 'Finals'].map(t => <option key={t}>{t}</option>)}
+                </select>
+                <span className="material-symbols-outlined absolute right-0 top-1/2 -translate-y-1/2 text-sm pointer-events-none text-[#005ea4]">expand_more</span>
+              </div>
             </div>
           </div>
         </div>
@@ -1153,29 +1170,37 @@ function RecordScoreView() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E5E7EB] bg-white">
-            {students.map(student => (
-              <tr key={student.id} className="h-12 hover:bg-[#f6f3f2] group">
-                <td className="frozen-column px-4 font-bold text-[14px] text-[#005ea4] group-hover:bg-[#f6f3f2]">
-                  {student.lastName}, {student.firstName}
+            {students.length > 0 ? (
+              students.map(student => (
+                <tr key={student.id} className="h-12 hover:bg-[#f6f3f2] group">
+                  <td className="frozen-column px-4 font-bold text-[14px] text-[#005ea4] group-hover:bg-[#f6f3f2]">
+                    {student.lastName}, {student.firstName}
+                  </td>
+                  {quizzes.map(quiz => {
+                    const key = `${student.id}-${quiz.name}`;
+                    const val = editingScores[key] ?? 0;
+                    return (
+                      <td key={quiz.name} className="px-4 border-r border-[#E5E7EB]">
+                        <input type="text" defaultValue={`${val} / ${quiz.maxScore}`}
+                          onFocus={e => { e.target.value = String(val); }}
+                          onBlur={e => {
+                            handleScoreChange(student.id, quiz.name, quiz.maxScore, e.target.value);
+                            e.target.value = `${editingScores[key] ?? 0} / ${quiz.maxScore}`;
+                          }}
+                          className={`w-full bg-transparent border-none text-center focus:ring-1 focus:ring-[#006c4e] rounded ${val === 0 ? 'text-[#EF4444] font-bold' : 'text-[#1A1A1A]'}`} />
+                      </td>
+                    );
+                  })}
+                  <td className="bg-[#F9FAFB]"></td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={quizzes.length + 2} className="p-8 text-center text-[#6B7280] body-md">
+                  No students enrolled in this class.
                 </td>
-                {quizzes.map(quiz => {
-                  const key = `${student.id}-${quiz.name}`;
-                  const val = editingScores[key] ?? 0;
-                  return (
-                    <td key={quiz.name} className="px-4 border-r border-[#E5E7EB]">
-                      <input type="text" defaultValue={`${val} / ${quiz.maxScore}`}
-                        onFocus={e => { e.target.value = String(val); }}
-                        onBlur={e => {
-                          handleScoreChange(student.id, quiz.name, quiz.maxScore, e.target.value);
-                          e.target.value = `${editingScores[key] ?? 0} / ${quiz.maxScore}`;
-                        }}
-                        className={`w-full bg-transparent border-none text-center focus:ring-1 focus:ring-[#006c4e] rounded ${val === 0 ? 'text-[#EF4444] font-bold' : 'text-[#1A1A1A]'}`} />
-                    </td>
-                  );
-                })}
-                <td className="bg-[#F9FAFB]"></td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </section>
@@ -1202,12 +1227,15 @@ function RecordScoreView() {
 
 // ─── 7. MANAGE CLASS VIEW ────────────────────────────────────────────────────
 function ManageClassView({ onOpenAddStudentModal }) {
-  const students = useLiveQuery(() => db.students.toArray()) || [];
+  const { scheduleId } = useParams();
+  const navigate = useNavigate();
+  const schedule = useLiveQuery(() => db.schedules.get(Number(scheduleId)), [scheduleId]);
+  const students = useLiveQuery(() => db.students.where('scheduleId').equals(Number(scheduleId)).toArray(), [scheduleId]) || [];
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [transferStudent, setTransferStudent] = useState(null);
   const [transferClass, setTransferClass] = useState('PHYS 101 - Section B');
-  const itemsPerPage = 6;
+  const itemsPerPage = 100;
 
   const filtered = students.filter(s =>
     `${s.firstName} ${s.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -1227,11 +1255,16 @@ function ManageClassView({ onOpenAddStudentModal }) {
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-end">
-        <div>
-          <h1 className="font-bold text-[22px] text-[#1A1A1A] mb-1">Manage Class</h1>
-          <div className="flex flex-wrap items-center gap-x-4 text-[#6B7280] text-[13px]">
-            <span className="text-[#005ea4] font-bold">Advanced Physics II</span>
-            <span>•</span><span>PHYS 101</span><span>•</span><span>EDP 1105</span>
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate('/schedule')} className="p-1.5 hover:bg-[#f6f3f2] rounded-full text-[#6B7280] flex items-center justify-center">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h1 className="font-bold text-[22px] text-[#1A1A1A] mb-1">Manage Class</h1>
+            <div className="flex flex-wrap items-center gap-x-4 text-[#6B7280] text-[13px]">
+              <span className="text-[#005ea4] font-bold">{schedule?.subjectName}</span>
+              <span>•</span><span>{schedule?.subjectCode}</span><span>•</span><span>EDP {schedule?.edpCode}</span>
+            </div>
           </div>
         </div>
         <div className="bg-white border border-[#E5E7EB] rounded-xl p-3 flex items-center gap-4">
@@ -1256,7 +1289,7 @@ function ManageClassView({ onOpenAddStudentModal }) {
               placeholder="Search students..." />
           </div>
           <div className="flex gap-2">
-            <button onClick={onOpenAddStudentModal}
+            <button onClick={() => onOpenAddStudentModal(Number(scheduleId))}
               className="flex items-center gap-1 px-4 py-2 bg-[#005ea4] text-white rounded-lg label-md font-bold hover:opacity-90 active:scale-95">
               <span className="material-symbols-outlined text-[18px]">person_add</span>
               Add Student
@@ -1313,7 +1346,7 @@ function ManageClassView({ onOpenAddStudentModal }) {
                   </td>
                 </tr>
               )) : (
-                <tr><td colSpan="8" className="p-8 text-center text-[#6B7280] body-md">No students found.</td></tr>
+                <tr><td colSpan="8" className="p-8 text-center text-[#6B7280] body-md">No students found in this schedule class. Click Add Student above to enroll.</td></tr>
               )}
             </tbody>
           </table>
@@ -1380,37 +1413,49 @@ function ManageClassView({ onOpenAddStudentModal }) {
 }
 
 // ─── 8. ADD STUDENT MODAL ────────────────────────────────────────────────────
-function AddStudentModal({ isOpen, onClose }) {
+function AddStudentModal({ isOpen, onClose, scheduleId }) {
   const [pasteData, setPasteData] = useState('');
   const [parsedRows, setParsedRows] = useState([]);
 
   const handleParse = (text) => {
     setPasteData(text);
     if (!text.trim()) { setParsedRows([]); return; }
+    const cleanVal = (val) => {
+      if (!val) return '';
+      const trimmed = val.trim();
+      if (trimmed.toUpperCase() === 'N/A') return '';
+      return trimmed;
+    };
     const parsed = text.split('\n').filter(l => l.trim()).map((line, idx) => {
-      const cols = line.split('\t');
+      let cols = [];
+      if (line.includes('\t')) {
+        cols = line.split('\t');
+      } else {
+        cols = line.split(/ {2,}/);
+      }
       return {
-        idNum: cols[0]?.trim() || `T-${100 + idx}`,
-        fullName: cols[1]?.trim() || 'Missing Name',
-        course: cols[2]?.trim() || 'B.S. Physics',
-        yearLevel: cols[3]?.trim() || 'Year 3',
-        contactNo: cols[4]?.trim() || '+1 555-0000',
-        email: cols[5]?.trim() || 'placeholder@uni.edu'
+        idNum: cleanVal(cols[0]) || `T-${100 + idx}`,
+        fullName: cleanVal(cols[1]) || 'Missing Name',
+        course: cleanVal(cols[3]) || 'B.S. Physics',
+        yearLevel: cleanVal(cols[4]) || 'Year 3',
+        contactNo: cleanVal(cols[5]),
+        email: cleanVal(cols[6])
       };
     });
     setParsedRows(parsed);
   };
 
   const handleImport = async () => {
-    if (parsedRows.length === 0) return;
-    const classes = await classRepository.getAll();
-    const classId = classes[0]?.id || 1;
+    if (parsedRows.length === 0 || !scheduleId) return;
     for (const p of parsedRows) {
       let firstName = p.fullName, lastName = 'Student';
       if (p.fullName.includes(',')) { const pts = p.fullName.split(','); lastName = pts[0].trim(); firstName = pts[1].trim(); }
       else if (p.fullName.includes(' ')) { const pts = p.fullName.split(' '); firstName = pts[0]; lastName = pts.slice(1).join(' '); }
       await db.students.add({
-        classId, firstName, lastName,
+        classId: 1,
+        scheduleId: Number(scheduleId),
+        firstName,
+        lastName,
         rollNumber: p.idNum.replace(/[^0-9]/g, '').substring(0, 2) || '99',
         course: p.course, yearLevel: p.yearLevel, contactNo: p.contactNo, email: p.email
       });
@@ -1491,13 +1536,12 @@ function App() {
   const navigate = useNavigate();
   const [isMaximized, setIsMaximized] = useState(false);
   const [addStudentOpen, setAddStudentOpen] = useState(false);
+  const [activeScheduleIdForAdd, setActiveScheduleIdForAdd] = useState(null);
 
+  // Strictly only Dashboard and Schedule in the sidebar
   const navItems = [
     { name: 'Dashboard', href: '/', icon: LayoutDashboard },
     { name: 'Schedule', href: '/schedule', icon: Calendar },
-    { name: 'Attendance', href: '/attendance', icon: UserCheck },
-    { name: 'Record Score', href: '/scores', icon: FileSpreadsheet },
-    { name: 'Manage Class', href: '/manage', icon: Users },
   ];
 
   return (
@@ -1516,7 +1560,7 @@ function App() {
               </div>
               <nav className="space-y-1">
                 {navItems.map(item => {
-                  const active = location.pathname === item.href;
+                  const active = location.pathname === item.href || (item.href !== '/' && location.pathname.startsWith(item.href));
                   const Icon = item.icon;
                   return (
                     <Link key={item.name} to={item.href}
@@ -1530,7 +1574,7 @@ function App() {
               </nav>
             </div>
             <div className="pt-4 border-t border-[#E5E7EB] flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#83f5c6]/60 flex items-center justify-center font-bold text-xs text-[#007151]">TP</div>
+              <div className="w-8 h-8 rounded-full bg-[#83f5c6]/60 flex items-center justify-center font-bold text-xs text-[#007151]">Sarah</div>
               <div className="overflow-hidden">
                 <p className="label-md font-bold truncate">Sarah Jenkins</p>
                 <p className="label-sm text-[#6B7280] truncate">Senior Faculty</p>
@@ -1544,15 +1588,15 @@ function App() {
       <main className="flex-1 min-w-0 overflow-y-auto p-8 bg-[#F9FAFB]">
         <Routes>
           <Route path="/" element={<DashboardView navigateTo={navigate} />} />
-          <Route path="/schedule" element={<ScheduleView onOpenAddStudentModal={() => setAddStudentOpen(true)} navigateTo={navigate} />} />
-          <Route path="/attendance" element={<AttendanceView isMaximized={isMaximized} toggleMaximize={() => setIsMaximized(v => !v)} navigateTo={navigate} />} />
-          <Route path="/attendance-list" element={<AttendanceListView />} />
-          <Route path="/scores" element={<RecordScoreView />} />
-          <Route path="/manage" element={<ManageClassView onOpenAddStudentModal={() => setAddStudentOpen(true)} />} />
+          <Route path="/schedule" element={<ScheduleView onOpenAddStudentModal={(id) => { setActiveScheduleIdForAdd(id); setAddStudentOpen(true); }} navigateTo={navigate} />} />
+          <Route path="/schedule/:scheduleId/attendance" element={<AttendanceView isMaximized={isMaximized} toggleMaximize={() => setIsMaximized(v => !v)} navigateTo={navigate} />} />
+          <Route path="/schedule/:scheduleId/attendance-list" element={<AttendanceListView />} />
+          <Route path="/schedule/:scheduleId/scores" element={<RecordScoreView />} />
+          <Route path="/schedule/:scheduleId/manage" element={<ManageClassView onOpenAddStudentModal={(id) => { setActiveScheduleIdForAdd(id); setAddStudentOpen(true); }} />} />
         </Routes>
       </main>
 
-      <AddStudentModal isOpen={addStudentOpen} onClose={() => setAddStudentOpen(false)} />
+      <AddStudentModal isOpen={addStudentOpen} onClose={() => { setAddStudentOpen(false); setActiveScheduleIdForAdd(null); }} scheduleId={activeScheduleIdForAdd} />
     </div>
   );
 }

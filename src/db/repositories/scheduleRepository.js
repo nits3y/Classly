@@ -54,6 +54,18 @@ export const scheduleRepository = {
   },
 
   async delete(id) {
-    return await db.schedules.delete(Number(id));
+    return await db.transaction('rw', [db.schedules, db.students, db.attendance, db.scores], async () => {
+      // Find students belonging to this schedule
+      const students = await db.students.where('scheduleId').equals(Number(id)).toArray();
+      const studentIds = students.map(s => s.id);
+      
+      // Clean up related data
+      if (studentIds.length > 0) {
+        await db.attendance.where('studentId').anyOf(studentIds).delete();
+        await db.scores.where('studentId').anyOf(studentIds).delete();
+        await db.students.where('scheduleId').equals(Number(id)).delete();
+      }
+      await db.schedules.delete(Number(id));
+    });
   }
 };

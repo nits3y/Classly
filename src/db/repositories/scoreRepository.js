@@ -11,6 +11,12 @@ export const scoreRepository = {
     return await db.scores.filter(score => studentIds.includes(score.studentId)).toArray();
   },
 
+  async getBySchedule(scheduleId) {
+    const students = await db.students.where('scheduleId').equals(Number(scheduleId)).toArray();
+    const studentIds = students.map(s => s.id);
+    return await db.scores.filter(score => studentIds.includes(score.studentId)).toArray();
+  },
+
   async addScore(scoreData) {
     return await db.scores.add({
       studentId: Number(scoreData.studentId),

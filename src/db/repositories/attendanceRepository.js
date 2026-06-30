@@ -15,6 +15,20 @@ export const attendanceRepository = {
     return records;
   },
 
+  async getByScheduleAndDate(scheduleId, date) {
+    const students = await db.students.where('scheduleId').equals(Number(scheduleId)).toArray();
+    const studentIds = students.map(s => s.id);
+    
+    // Fetch all attendance for these students on this date
+    const records = await db.attendance
+      .where('date')
+      .equals(date)
+      .filter(record => studentIds.includes(record.studentId))
+      .toArray();
+
+    return records;
+  },
+
   async saveRecord(studentId, date, status, remarks = '') {
     // Check if record already exists
     const existing = await db.attendance

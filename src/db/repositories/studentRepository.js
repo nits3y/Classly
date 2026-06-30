@@ -5,12 +5,21 @@ export const studentRepository = {
     return await db.students.where('classId').equals(Number(classId)).toArray();
   },
 
+  async getBySchedule(scheduleId) {
+    return await db.students.where('scheduleId').equals(Number(scheduleId)).toArray();
+  },
+
   async add(studentData) {
     return await db.students.add({
-      classId: Number(studentData.classId),
+      classId: Number(studentData.classId || 1),
+      scheduleId: Number(studentData.scheduleId),
       firstName: studentData.firstName,
       lastName: studentData.lastName,
-      rollNumber: studentData.rollNumber
+      rollNumber: studentData.rollNumber,
+      course: studentData.course,
+      yearLevel: studentData.yearLevel,
+      contactNo: studentData.contactNo,
+      email: studentData.email
     });
   },
 
